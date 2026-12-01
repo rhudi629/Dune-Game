@@ -428,10 +428,13 @@ legendary trainers or strategists.
 
 ## 5. Proposed technical architecture
 
-This section records the current architecture recommendation. It is a
-**PROPOSED** technical direction, not an irreversible commitment. The
-design goal is to support a single persistent universe without trying to
-run the whole universe in one Unreal process.
+This section records the current architecture recommendation. Most of it
+remains a **PROPOSED** technical direction, not an irreversible
+commitment. The engine version and initial development direction are
+**DECIDED** in [ADR-001](docs/architecture/decisions/ADR-001-unreal-engine-version.md);
+the detailed architecture and gameplay decisions described here remain
+open or proposed. The design goal is to support a single persistent
+universe without trying to run the whole universe in one Unreal process.
 
 ### 5.1 Core architectural model
 
@@ -455,13 +458,15 @@ is distributed.
 
 ### 5.2 Initial recommended technology stack
 
-These are proposed starting choices. Confirm compatibility and project
-constraints before treating them as locked.
+The engine-version and initial gameplay direction are **DECIDED** in
+[ADR-001](docs/architecture/decisions/ADR-001-unreal-engine-version.md).
+The other entries are proposed starting choices; confirm compatibility
+and project constraints before treating them as locked.
 
   -----------------------------------------------------------------------
   Area                    Proposed technology     Purpose
   ----------------------- ----------------------- -----------------------
-  Game engine             Unreal Engine 5,        Client and
+  Game engine             Unreal Engine 5.8.4,    Client and
                           primarily C++           authoritative gameplay
                                                   simulation
 
@@ -1100,21 +1105,20 @@ analyse them and maintain this list, not silently decide them.
 
 ### Technical
 
-1.  Which Unreal Engine version will be used?
-2.  What is the target player population for the first public test and
+1.  What is the target player population for the first public test and
     long-term universe?
-3.  What are the expected concurrent players per region and per large
+2.  What are the expected concurrent players per region and per large
     battle?
-4.  Which hosting provider and regions offer the best latency/cost once
+3.  Which hosting provider and regions offer the best latency/cost once
     load is known?
-5.  What is the exact server process/region topology?
-6.  Which Unreal replication approach performs best for the target
+4.  What is the exact server process/region topology?
+5.  Which Unreal replication approach performs best for the target
     gameplay?
-7.  What is the final backend deployment model?
-8.  What are the data retention, backup, recovery point, and recovery
+6.  What is the final backend deployment model?
+7.  What are the data retention, backup, recovery point, and recovery
     time targets?
-9.  What is the account/authentication provider?
-10. What is the build and release pipeline?
+8.  What is the account/authentication provider?
+9.  What is the build and release pipeline?
 
 Do not block the first prototype on decisions that are not needed yet.
 Record them, define safe temporary assumptions, and revisit them at the
@@ -1153,8 +1157,8 @@ The recommended next work sequence is:
     how to set up the project.
 4.  Create the initial ADRs for the persistent-universe approach and
     provisional technology stack.
-5.  Inspect the actual Unreal project state and choose/confirm the
-    engine version.
+5.  Confirm local toolchain compatibility with Unreal Engine 5.8.4
+    before creating the Unreal project.
 6.  Define the first minimal backend API and character persistence
     model.
 7.  Build the first dedicated-server test in which two players connect
@@ -1165,10 +1169,11 @@ The recommended next work sequence is:
 ### First task for Copilot
 
 "Inspect this repository and read `PROJECT_HANDOFF.md`. Do not make
-large changes yet. Report the current project structure, existing Unreal
-Engine version and build status, available backend code, missing
-foundation pieces, and the smallest safe sequence of tasks to reach
-Stage 1. Do not invent files or claim tests passed unless you run them."
+large changes yet. Report the current project structure, the Unreal
+Engine 5.8.4 decision and project/build status, available backend code,
+missing foundation pieces, and the smallest safe sequence of tasks to
+reach Stage 1. Do not invent files or claim tests passed unless you run
+them."
 
 ### First task for Claude
 

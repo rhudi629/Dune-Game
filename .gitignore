@@ -1,0 +1,97 @@
+# Unreal Engine generated files
+**/Binaries/
+**/DerivedDataCache/
+**/Intermediate/
+**/Saved/
+*.sdf
+*.opensdf
+*.opendb
+*.VC.db
+*.VC.VC.opendb
+*.sln.docstates
+game/**/*.sln
+*.ilk
+*.pch
+*.pdb
+.ipch/
+
+# Visual Studio and local VS Code state
+.vs/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.suo
+*.user
+*.userosscache
+
+# JetBrains IDEs
+.idea/
+.fleet/
+*.iml
+
+# .NET build and test output
+**/bin/
+**/obj/
+**/TestResults/
+/artifacts/
+
+# Node.js and frontend build output
+**/node_modules/
+**/dist/
+**/coverage/
+.npm/
+.next/
+.nuxt/
+.parcel-cache/
+.turbo/
+storybook-static/
+*.tsbuildinfo
+.eslintcache
+.stylelintcache
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local environment and secret files
+.env
+.env.*
+!.env.example
+!.env.*.example
+.envrc
+.secrets/
+**/.secrets/
+local-secrets/
+**/local-secrets/
+*.secret
+*.secrets
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.aws/
+.azure/
+.gcloud/
+.kube/
+.ssh/
+
+# Local development overrides and logs
+docker-compose.override.yml
+compose.override.yml
+compose.override.yaml
+*.log
+*.pid
+
+# Operating system and temporary files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.temp
+*.swp
+*.bak
+*.orig
+*~
