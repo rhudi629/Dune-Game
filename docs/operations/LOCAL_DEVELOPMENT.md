@@ -2,7 +2,7 @@
 
 ## Current status
 
-This is a documentation and folder scaffold. There is no Unreal project, backend or dashboard implementation, dependency manifest, infrastructure configuration, or runnable test suite yet. No Unreal version, framework, dependency set, container setup, or cloud provider has been selected. Do not install tools or infer a required stack from the illustrative recommendations in `PROJECT_HANDOFF.md`.
+This is a documentation and folder scaffold. There is no Unreal project, backend or dashboard implementation, dependency manifest, infrastructure configuration, or runnable test suite yet. Unreal Engine 5.8.4 is selected in [ADR-001](../architecture/decisions/ADR-001-unreal-engine-version.md); no framework, dependency set, container setup, or cloud provider has been selected. Do not install tools or infer a required stack from the illustrative recommendations in `PROJECT_HANDOFF.md`.
 
 ## Getting oriented
 
