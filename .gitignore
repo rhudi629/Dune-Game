@@ -95,3 +95,9 @@ Desktop.ini
 *.bak
 *.orig
 *~
+
+# Generated Visual Studio project files
+*.slnx
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user

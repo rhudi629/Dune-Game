@@ -1,25 +1,22 @@
 # Normalize text files while allowing Git to detect binary content.
 * text=auto eol=lf
-
 # Windows command scripts use native line endings.
 *.bat text eol=crlf
 *.cmd text eol=crlf
-
 # Unreal project and configuration files remain ordinary text.
 *.uproject text
 *.uplugin text
 *.ini text
-
-# Unreal content and cooked/build outputs are binary; no LFS filters are configured.
-*.uasset binary
-*.umap binary
-*.uexp binary
-*.ubulk binary
+# Unreal content and cooked/build outputs are binary.
+# Selected Unreal source assets use Git LFS.
+*.uasset filter=lfs diff=lfs merge=lfs -text
+*.umap filter=lfs diff=lfs merge=lfs -text
+*.uexp filter=lfs diff=lfs merge=lfs -text
+*.ubulk filter=lfs diff=lfs merge=lfs -text
 *.uptnl binary
 *.pak binary
 *.ucas binary
 *.utoc binary
-
 # Common binary assets and packaged documents.
 *.png binary
 *.jpg binary
