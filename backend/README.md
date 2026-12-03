@@ -109,9 +109,21 @@ The test sends a heartbeat using the original server ID and original process tok
 
 ## Database layout
 
-The first migration creates schema `dune_control` and table `dune_control.server_processes`. It persists server process metadata, health/readiness, capacity, timestamps and the process-token hash. PostgreSQL constraints enforce valid enum values, player capacity and token-hash size. Partial indexes support stale-heartbeat detection and future routable-server discovery.
+Migration `001_create_server_processes.sql` creates schema `dune_control` and table `dune_control.server_processes`. Migration `002_add_server_stale_tracking.sql` adds nullable `stale_since_utc` and `last_recovered_at_utc` timestamps. Health is independent of control-plane lifecycle: missed heartbeats mark health unhealthy and record the start of one stale period without overwriting lifecycle. A valid heartbeat clears stale state and records recovery when applicable. PostgreSQL constraints enforce valid enum values, player capacity and token-hash size. Partial indexes support stale-heartbeat detection and future routable-server discovery.
+
+Rows that were already marked stale when migration 002 is applied retain `NULL` in `stale_since_utc`: their original stale-start time cannot be reliably reconstructed. Migration 002 does not invent or backdate timestamps. A valid heartbeat recovery records `last_recovered_at_utc`; if that server later becomes stale again, the new stale period records `stale_since_utc` normally.
 
 Applied migration versions are recorded in `dune_control.schema_migrations`. SQL migration files are embedded in the Infrastructure assembly and run in filename order under a PostgreSQL advisory lock.
+
+## Automated tests
+
+The backend test project runs real PostgreSQL integration tests using an isolated Testcontainers database. Docker Desktop must be available. Run from `backend`:
+
+```powershell
+dotnet restore
+dotnet build
+dotnet test
+```
 
 ## Endpoints
 

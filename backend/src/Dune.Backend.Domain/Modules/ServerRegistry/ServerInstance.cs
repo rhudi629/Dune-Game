@@ -15,6 +15,8 @@ public sealed class ServerInstance
     private bool _isStale;
     private int _currentPlayers;
     private DateTimeOffset _lastHeartbeatUtc;
+    private DateTimeOffset? _staleSinceUtc;
+    private DateTimeOffset? _lastRecoveredAtUtc;
 
     public ServerInstance(
         ServerId id,
@@ -36,8 +38,8 @@ public sealed class ServerInstance
         BuildVersion = buildVersion;
         _capabilities = capabilities.ToArray();
         MaxPlayers = maxPlayers;
-        RegisteredAtUtc = registeredAtUtc;
-        _lastHeartbeatUtc = registeredAtUtc;
+        RegisteredAtUtc = registeredAtUtc.ToUniversalTime();
+        _lastHeartbeatUtc = RegisteredAtUtc;
     }
 
     public ServerId Id { get; }
@@ -56,9 +58,15 @@ public sealed class ServerInstance
 
         lock (_sync)
         {
-            if (_lifecycleState is ServerLifecycleState.Stopped or ServerLifecycleState.Stopping or ServerLifecycleState.Quarantined)
+            if (_lifecycleState is ServerLifecycleState.Stopped or ServerLifecycleState.Stopping)
             {
                 throw new InvalidOperationException("This server is not allowed to resume heartbeats in its current lifecycle state.");
+            }
+
+            receivedAtUtc = receivedAtUtc.ToUniversalTime();
+            if (_isStale)
+            {
+                _lastRecoveredAtUtc = receivedAtUtc;
             }
 
             _health = health;
@@ -66,13 +74,17 @@ public sealed class ServerInstance
             _currentPlayers = currentPlayers;
             _lastHeartbeatUtc = receivedAtUtc;
             _isStale = false;
+            _staleSinceUtc = null;
 
-            _lifecycleState = health switch
+            if (_lifecycleState is not (ServerLifecycleState.Draining or ServerLifecycleState.Quarantined))
             {
-                ServerHealthStatus.Unhealthy => ServerLifecycleState.Unhealthy,
-                ServerHealthStatus.Healthy when isReady => ServerLifecycleState.Ready,
-                _ => ServerLifecycleState.Starting
-            };
+                _lifecycleState = health switch
+                {
+                    ServerHealthStatus.Unhealthy => ServerLifecycleState.Unhealthy,
+                    ServerHealthStatus.Healthy when isReady => ServerLifecycleState.Ready,
+                    _ => ServerLifecycleState.Starting
+                };
+            }
         }
     }
 
@@ -85,13 +97,15 @@ public sealed class ServerInstance
                 return false;
             }
 
+            nowUtc = nowUtc.ToUniversalTime();
             if (nowUtc - _lastHeartbeatUtc < staleAfter)
             {
                 return false;
             }
 
             _isStale = true;
-            _lifecycleState = ServerLifecycleState.Unhealthy;
+            _health = ServerHealthStatus.Unhealthy;
+            _staleSinceUtc = nowUtc;
             return true;
         }
     }
@@ -103,6 +117,7 @@ public sealed class ServerInstance
             var availableSlots = Math.Max(0, MaxPlayers - _currentPlayers);
             var canAcceptPlayers = _lifecycleState == ServerLifecycleState.Ready
                 && _health == ServerHealthStatus.Healthy
+                && _isReady
                 && !_isStale
                 && availableSlots > 0;
 
@@ -121,7 +136,9 @@ public sealed class ServerInstance
                 availableSlots,
                 canAcceptPlayers,
                 RegisteredAtUtc,
-                _lastHeartbeatUtc);
+                _lastHeartbeatUtc,
+                _staleSinceUtc,
+                _lastRecoveredAtUtc);
         }
     }
 }

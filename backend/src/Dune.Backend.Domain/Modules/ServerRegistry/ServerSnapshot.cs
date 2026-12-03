@@ -16,4 +16,6 @@ public sealed record ServerSnapshot(
     int AvailableSlots,
     bool CanAcceptPlayers,
     DateTimeOffset RegisteredAtUtc,
-    DateTimeOffset LastHeartbeatUtc);
+    DateTimeOffset LastHeartbeatUtc,
+    DateTimeOffset? StaleSinceUtc,
+    DateTimeOffset? LastRecoveredAtUtc);

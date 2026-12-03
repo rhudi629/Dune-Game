@@ -10,6 +10,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Dune.Backend.Infrastructure
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Dune.Backend.Api", "src\Dune.Backend.Api\Dune.Backend.Api.csproj", "{8A1D1D04-81D3-4B38-A8C3-2D5E8BCE1004}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dune.Backend.Tests", "tests\Dune.Backend.Tests\Dune.Backend.Tests.csproj", "{3FBB507A-EA97-4D2A-B09E-89F65D4CF1C1}"
+EndProject
 Global
     GlobalSection(SolutionConfigurationPlatforms) = preSolution
         Debug|Any CPU = Debug|Any CPU
@@ -32,5 +34,9 @@ Global
         {8A1D1D04-81D3-4B38-A8C3-2D5E8BCE1004}.Debug|Any CPU.Build.0 = Debug|Any CPU
         {8A1D1D04-81D3-4B38-A8C3-2D5E8BCE1004}.Release|Any CPU.ActiveCfg = Release|Any CPU
         {8A1D1D04-81D3-4B38-A8C3-2D5E8BCE1004}.Release|Any CPU.Build.0 = Release|Any CPU
+        {3FBB507A-EA97-4D2A-B09E-89F65D4CF1C1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {3FBB507A-EA97-4D2A-B09E-89F65D4CF1C1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {3FBB507A-EA97-4D2A-B09E-89F65D4CF1C1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {3FBB507A-EA97-4D2A-B09E-89F65D4CF1C1}.Release|Any CPU.Build.0 = Release|Any CPU
     EndGlobalSection
 EndGlobal
