@@ -1,6 +1,6 @@
-# DUNE Server Registry — Design v0.2
+# DUNE Server Registry — Design v0.3
 
-**Status:** Local PostgreSQL-backed implementation baseline; production identity and lease design remain open.
+**Status:** Local PostgreSQL-backed implementation with separate health/lifecycle state and stale recovery; production identity and lease design remain open.
 
 ## Purpose and boundaries
 
@@ -28,8 +28,10 @@ The Server Registry is the control plane's inventory of dedicated-server process
 - Workload type, logical region, build version and text-array capabilities.
 - Maximum/current player counts.
 - SHA-256 hash of the per-process bearer token (never the raw token).
-- Lifecycle and health enum values, readiness and stale flags.
+- Lifecycle and health enum values, readiness and stale flags, stale-start and recovery timestamps.
 - Registration and last-heartbeat UTC timestamps.
+
+Migration `002_add_server_stale_tracking.sql` adds nullable stale-start and recovery timestamps. Rows already marked stale when it is applied retain a `NULL` `stale_since_utc`, because the original stale-start time cannot be reliably reconstructed. The migration does not invent or backdate timestamps; a later valid heartbeat records recovery, and a subsequent stale period records its timestamp normally.
 
 Database constraints enforce supported enum ranges, maximum capacity and a 32-byte token hash. Partial indexes support heartbeat-expiry detection and future discovery of healthy/ready processes.
 
@@ -69,18 +71,19 @@ Request:
 }
 ```
 
-The repository locks the server row within a transaction, checks the stored token hash using fixed-time comparison in the application, validates capacity and lifecycle, then commits updated health/readiness/occupancy and the UTC heartbeat timestamp. Database failures do not produce a success response.
+The repository locks the server row within a transaction, checks the stored token hash using fixed-time comparison in the application, validates capacity and lifecycle, then commits updated health/readiness/occupancy and the UTC heartbeat timestamp. A healthy heartbeat does not override `Draining` or `Quarantined`; `Stopping` and `Stopped` continue to reject heartbeats. Database failures do not produce a success response.
 
 ## Lifecycle and stale detection
 
-- `Healthy` + `isReady=true` -> `Ready`.
-- `Unhealthy` -> `Unhealthy`.
-- `Starting`, `Degraded`, or `isReady=false` -> `Starting`.
-- A heartbeat older than `StaleAfterSeconds` -> `Unhealthy` and `is_stale=true`.
-- Stale checks are persisted by the background monitor every five seconds.
-- A later valid heartbeat can restore a non-terminal process to `Ready`.
+- Health is a process-reported condition; lifecycle is control-plane/operator state. They are stored and updated independently.
+- For ordinary lifecycle states, `Healthy` + `isReady=true` -> `Ready`; `Unhealthy` -> `Unhealthy`; `Starting`, `Degraded`, or `isReady=false` -> `Starting`.
+- `Draining` and `Quarantined` lifecycle states are preserved across heartbeats; neither state can become player-routable from a healthy report. Stopping and stopped processes reject heartbeats.
+- A heartbeat lease expiry marks health `Unhealthy`, sets `is_stale=true`, and records `stale_since_utc` without changing lifecycle. Stopping, stopped and quarantined records are excluded; draining records may become unhealthy/stale but remain draining.
+- Stale checks run every five seconds and update a server only on its transition into a stale period, so repeated checks do not reset its timestamp.
+- A valid heartbeat clears the stale flag and stale timestamp. Recovery from a stale period records `last_recovered_at_utc`; ordinary heartbeats leave the prior recovery timestamp unchanged.
+- Stale and recovery timestamps are UTC. A server is eligible for future routing only when it is Ready, Healthy, ready, not stale and has open player capacity.
 
-A registry record is eligible for future routing only when it is Ready, Healthy, ready, not stale and has open player capacity. This is not yet a routing guarantee; lease/fencing semantics are not implemented.
+This is not yet a routing guarantee; lease/fencing semantics are not implemented.
 
 ## Health endpoints
 
@@ -101,7 +104,7 @@ The API applies outstanding SQL migrations before it starts accepting requests.
 
 ## Acceptance checks
 
-1. PostgreSQL is running and the API applies the first migration.
+1. PostgreSQL is running and the API applies all migrations, including `002_add_server_stale_tracking.sql`.
 2. API readiness returns healthy only when PostgreSQL is reachable.
 3. Wrong bootstrap key -> HTTP 401.
 4. Valid registration -> backend ID and process token; record persisted.
@@ -109,12 +112,12 @@ The API applies outstanding SQL migrations before it starts accepting requests.
 6. Valid heartbeat -> expected Ready state and capacity.
 7. Player count above registered capacity -> HTTP 400.
 8. Restarting the API does not remove the record or token hash; the original process token can still send a heartbeat after restart.
-9. A process missing heartbeats becomes stale in durable storage.
+9. A process missing heartbeats becomes unhealthy and stale in durable storage without changing lifecycle; one stale timestamp is retained until a valid heartbeat clears it and records recovery.
 10. Restarting the API with database unavailable fails clearly rather than switching to in-memory mode.
 
 ## Next architecture steps
 
-1. Add automated repository/API integration tests, plus registration idempotency.
+1. Add API-route integration tests and registration idempotency.
 2. Agree on durable server identity, lease expiry, ownership epochs and fencing tokens.
 3. Add authenticated administrative discovery and observability.
 4. Introduce server allocation and player session ownership only after registry lease semantics are designed.

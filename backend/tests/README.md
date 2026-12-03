@@ -1,8 +1,11 @@
 # Backend tests
 
-Test projects will be added with the first server-registry use case. Planned split:
+`Dune.Backend.Tests` contains PostgreSQL integration tests for registry persistence and lifecycle behavior. It starts an isolated PostgreSQL 18.7 container through Testcontainers and applies the same embedded migrations as the API, so Docker Desktop must be available when running the suite.
 
-- Unit tests for Domain invariants and Application use cases.
-- Integration tests for API routes and Infrastructure adapters.
+Run the backend checks from `backend`:
 
-Do not treat an empty test folder as a passing test suite. No tests have been created or run in this scaffold.
+```powershell
+dotnet restore
+dotnet build
+dotnet test
+```

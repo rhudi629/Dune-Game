@@ -21,6 +21,7 @@ public sealed class InMemoryServerRegistry : IServerRegistry
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var registeredAtUtc = nowUtc.ToUniversalTime();
         var id = ServerId.New();
         var accessToken = CreateAccessToken();
         var tokenHash = HashToken(accessToken);
@@ -31,7 +32,7 @@ public sealed class InMemoryServerRegistry : IServerRegistry
             command.BuildVersion,
             command.Capabilities,
             command.MaxPlayers,
-            nowUtc);
+            registeredAtUtc);
 
         if (!_servers.TryAdd(id.Value, new StoredServer(server, tokenHash)))
         {
@@ -43,7 +44,7 @@ public sealed class InMemoryServerRegistry : IServerRegistry
             accessToken,
             ServerLifecycleState.Registering.ToString(),
             heartbeatIntervalSeconds,
-            nowUtc));
+            registeredAtUtc));
     }
 
     public Task<ServerHeartbeatResult> RecordHeartbeatAsync(

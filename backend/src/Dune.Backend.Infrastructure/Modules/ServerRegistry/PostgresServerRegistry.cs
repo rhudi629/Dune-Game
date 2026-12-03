@@ -68,6 +68,7 @@ public sealed class PostgresServerRegistry(NpgsqlDataSource dataSource) : IServe
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var receivedAt = receivedAtUtc.ToUniversalTime();
 
         byte[] storedTokenHash;
         int maxPlayers;
@@ -107,19 +108,19 @@ public sealed class PostgresServerRegistry(NpgsqlDataSource dataSource) : IServe
                 $"Current player count must be between zero and the registered maximum of {maxPlayers}.");
         }
 
-        if (existingLifecycle is ServerLifecycleState.Stopped
-            or ServerLifecycleState.Stopping
-            or ServerLifecycleState.Quarantined)
+        if (existingLifecycle is ServerLifecycleState.Stopped or ServerLifecycleState.Stopping)
         {
             throw new InvalidOperationException("This server is not allowed to resume heartbeats in its current lifecycle state.");
         }
 
-        var lifecycle = heartbeat.Health switch
-        {
-            ServerHealthStatus.Unhealthy => ServerLifecycleState.Unhealthy,
-            ServerHealthStatus.Healthy when heartbeat.IsReady => ServerLifecycleState.Ready,
-            _ => ServerLifecycleState.Starting
-        };
+        var lifecycle = existingLifecycle is ServerLifecycleState.Draining or ServerLifecycleState.Quarantined
+            ? existingLifecycle
+            : heartbeat.Health switch
+            {
+                ServerHealthStatus.Unhealthy => ServerLifecycleState.Unhealthy,
+                ServerHealthStatus.Healthy when heartbeat.IsReady => ServerLifecycleState.Ready,
+                _ => ServerLifecycleState.Starting
+            };
 
         const string updateSql = """
             UPDATE dune_control.server_processes
@@ -128,12 +129,18 @@ public sealed class PostgresServerRegistry(NpgsqlDataSource dataSource) : IServe
                 current_players = @current_players,
                 last_heartbeat_utc = @last_heartbeat_utc,
                 is_stale = FALSE,
+                stale_since_utc = NULL,
+                last_recovered_at_utc = CASE
+                    WHEN is_stale THEN @last_recovered_at_utc
+                    ELSE last_recovered_at_utc
+                END,
                 lifecycle_state = @lifecycle_state
             WHERE server_id = @server_id
             RETURNING
                 server_id, server_type, region_id, build_version, capabilities,
                 lifecycle_state, health_status, is_ready, is_stale, current_players,
-                max_players, registered_at_utc, last_heartbeat_utc;
+                max_players, registered_at_utc, last_heartbeat_utc,
+                stale_since_utc, last_recovered_at_utc;
             """;
 
         ServerSnapshot snapshot;
@@ -143,7 +150,8 @@ public sealed class PostgresServerRegistry(NpgsqlDataSource dataSource) : IServe
             updateCommand.Parameters.AddWithValue("health_status", (short)heartbeat.Health);
             updateCommand.Parameters.AddWithValue("is_ready", heartbeat.IsReady);
             updateCommand.Parameters.AddWithValue("current_players", heartbeat.CurrentPlayers);
-            updateCommand.Parameters.AddWithValue("last_heartbeat_utc", receivedAtUtc.ToUniversalTime().UtcDateTime);
+            updateCommand.Parameters.AddWithValue("last_heartbeat_utc", receivedAt.UtcDateTime);
+            updateCommand.Parameters.AddWithValue("last_recovered_at_utc", receivedAt.UtcDateTime);
             updateCommand.Parameters.AddWithValue("lifecycle_state", (short)lifecycle);
 
             await using var reader = await updateCommand.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
@@ -168,7 +176,8 @@ public sealed class PostgresServerRegistry(NpgsqlDataSource dataSource) : IServe
         const string sql = """
             UPDATE dune_control.server_processes
             SET is_stale = TRUE,
-                lifecycle_state = @unhealthy_state
+                health_status = @unhealthy_status,
+                stale_since_utc = @stale_since_utc
             WHERE is_stale = FALSE
               AND last_heartbeat_utc < @cutoff_utc
               AND lifecycle_state NOT IN (@stopping_state, @stopped_state, @quarantined_state);
@@ -176,7 +185,8 @@ public sealed class PostgresServerRegistry(NpgsqlDataSource dataSource) : IServe
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(sql, connection);
-        command.Parameters.AddWithValue("unhealthy_state", (short)ServerLifecycleState.Unhealthy);
+        command.Parameters.AddWithValue("unhealthy_status", (short)ServerHealthStatus.Unhealthy);
+        command.Parameters.AddWithValue("stale_since_utc", nowUtc.ToUniversalTime().UtcDateTime);
         command.Parameters.AddWithValue("cutoff_utc", cutoffUtc.UtcDateTime);
         command.Parameters.AddWithValue("stopping_state", (short)ServerLifecycleState.Stopping);
         command.Parameters.AddWithValue("stopped_state", (short)ServerLifecycleState.Stopped);
@@ -215,8 +225,15 @@ public sealed class PostgresServerRegistry(NpgsqlDataSource dataSource) : IServe
             availableSlots,
             canAcceptPlayers,
             new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(11), DateTimeKind.Utc)),
-            new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(12), DateTimeKind.Utc)));
+            new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(12), DateTimeKind.Utc)),
+            ReadNullableUtcTimestamp(reader, 13),
+            ReadNullableUtcTimestamp(reader, 14));
     }
+
+    private static DateTimeOffset? ReadNullableUtcTimestamp(NpgsqlDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal)
+            ? null
+            : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(ordinal), DateTimeKind.Utc));
 
     private static string CreateAccessToken()
     {
