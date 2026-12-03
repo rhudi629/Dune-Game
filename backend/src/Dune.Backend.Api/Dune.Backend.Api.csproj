@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\Dune.Backend.Application\Dune.Backend.Application.csproj" />
+    <ProjectReference Include="..\Dune.Backend.Infrastructure\Dune.Backend.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
