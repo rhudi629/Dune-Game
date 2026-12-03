@@ -15,7 +15,7 @@ public static class ServerRegistryEndpoints
         return endpoints;
     }
 
-    private static IResult RegisterServer(
+    private static async Task<IResult> RegisterServer(
         HttpContext context,
         RegisterServerHttpRequest? request,
         IServerRegistry registry,
@@ -75,12 +75,12 @@ public static class ServerRegistryEndpoints
             request.MaxPlayers,
             capabilities.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
 
-        var registered = registry.Register(command, DateTimeOffset.UtcNow, options.HeartbeatIntervalSeconds);
+        var registered = await registry.RegisterAsync(command, DateTimeOffset.UtcNow, options.HeartbeatIntervalSeconds, context.RequestAborted);
         context.Response.Headers["Cache-Control"] = "no-store";
         return Results.Ok(registered);
     }
 
-    private static IResult RecordHeartbeat(
+    private static async Task<IResult> RecordHeartbeat(
         HttpContext context,
         string serverId,
         ServerHeartbeatHttpRequest? request,
@@ -117,11 +117,12 @@ public static class ServerRegistryEndpoints
 
         try
         {
-            var result = registry.RecordHeartbeat(
+            var result = await registry.RecordHeartbeatAsync(
                 new ServerId(parsedId),
                 accessToken,
                 new ServerHeartbeatCommand(health, request.IsReady, request.CurrentPlayers),
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                context.RequestAborted);
 
             return Results.Ok(ToHeartbeatResponse(result.Server));
         }

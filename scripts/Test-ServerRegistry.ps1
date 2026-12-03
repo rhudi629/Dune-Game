@@ -1,5 +1,7 @@
 param(
-    [string]$BaseUrl = 'http://localhost:5080'
+    [string]$BaseUrl = 'http://localhost:5080',
+    [ValidateSet('Smoke', 'VerifyPersistence')]
+    [string]$Phase = 'Smoke'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -7,6 +9,8 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($env:ServerRegistry__BootstrapKey)) {
     throw 'Set $env:ServerRegistry__BootstrapKey in this PowerShell window to the same temporary key used by the API process.'
 }
+
+$statePath = Join-Path $env:TEMP 'DUNE-ServerRegistry-Persistence-Test.json'
 
 function Assert-HttpStatus {
     param(
@@ -34,14 +38,59 @@ function Assert-HttpStatus {
     throw "$Description expected HTTP $ExpectedStatus but the request succeeded."
 }
 
-Write-Host "Testing DUNE Server Registry at $BaseUrl" -ForegroundColor Cyan
+function Send-HealthyHeartbeat {
+    param(
+        [Parameter(Mandatory = $true)] [string]$ServerId,
+        [Parameter(Mandatory = $true)] [string]$AccessToken
+    )
+
+    $body = @{
+        health = 'Healthy'
+        isReady = $true
+        currentPlayers = 3
+    } | ConvertTo-Json
+    $headers = @{ Authorization = "Bearer $AccessToken" }
+
+    Invoke-RestMethod `
+        -Method Post `
+        -Uri "$BaseUrl/api/v1/servers/$ServerId/heartbeat" `
+        -Headers $headers `
+        -ContentType 'application/json' `
+        -Body $body
+}
+
+Write-Host "Testing DUNE Server Registry ($Phase) at $BaseUrl" -ForegroundColor Cyan
+
+if ($Phase -eq 'VerifyPersistence') {
+    if (-not (Test-Path $statePath)) {
+        throw "Persistence test state was not found at '$statePath'. Run the default Smoke phase first."
+    }
+
+    $savedState = Get-Content $statePath -Raw | ConvertFrom-Json
+    $heartbeat = Send-HealthyHeartbeat -ServerId $savedState.ServerId -AccessToken $savedState.AccessToken
+
+    if ($heartbeat.lifecycleState -ne 'Ready' -or $heartbeat.canAcceptPlayers -ne $true -or $heartbeat.availableSlots -ne 5) {
+        throw "Persisted server returned unexpected state: $($heartbeat | ConvertTo-Json -Compress)"
+    }
+
+    Remove-Item $statePath -Force
+    Write-Host 'PASS: Previously registered server and its token survived an API restart.' -ForegroundColor Green
+    Write-Host 'Persistence verification passed; the temporary test credential file was deleted.' -ForegroundColor Green
+    return
+}
+
+$ready = Invoke-RestMethod -Method Get -Uri "$BaseUrl/health/ready"
+if ($ready.status -ne 'ready' -or $ready.database -ne 'connected') {
+    throw 'The API readiness endpoint did not confirm PostgreSQL connectivity.'
+}
+Write-Host 'PASS: API readiness confirms PostgreSQL is connected' -ForegroundColor Green
 
 $validHeaders = @{ 'X-Dune-Bootstrap-Key' = $env:ServerRegistry__BootstrapKey }
 $wrongHeaders = @{ 'X-Dune-Bootstrap-Key' = 'definitely-not-the-bootstrap-key' }
 $registrationBody = @{
     serverType = 'PersistentWorld'
     regionId = 'arrakis-local'
-    buildVersion = 'dev-0.1'
+    buildVersion = 'dev-0.3'
     maxPlayers = 8
     capabilities = @('movement', 'combat', 'harvester')
 } | ConvertTo-Json
@@ -95,7 +144,15 @@ Assert-HttpStatus -ExpectedStatus 400 -Description 'Reject player count above re
     Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/v1/servers/$($registration.serverId)/heartbeat" -Headers $heartbeatHeaders -ContentType 'application/json' -Body $overCapacityBody
 }
 
+# Keep a short-lived local test credential so the next phase can prove the DB survives API restart.
+[pscustomobject]@{
+    ServerId = $registration.serverId
+    AccessToken = $registration.accessToken
+} | ConvertTo-Json | Set-Content -Path $statePath -Encoding utf8
+
 Write-Host ''
 Write-Host 'All Server Registry smoke tests passed.' -ForegroundColor Green
 Write-Host "Server ID: $($registration.serverId)"
-Write-Host 'The registry is in-memory: restarting the API removes this test server record.' -ForegroundColor Yellow
+Write-Host 'NEXT: Stop the API with Ctrl+C, start it again, then run:' -ForegroundColor Yellow
+Write-Host '.\scripts\Test-ServerRegistry.ps1 -Phase VerifyPersistence' -ForegroundColor Yellow
+Write-Host "A temporary token file exists at $statePath and will be deleted by the verification phase." -ForegroundColor Yellow

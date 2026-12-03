@@ -7,15 +7,20 @@ using Dune.Backend.Domain.Modules.ServerRegistry;
 namespace Dune.Backend.Infrastructure.Modules.ServerRegistry;
 
 /// <summary>
-/// Development-only registry. Server records and token hashes are held in memory and disappear
-/// when the API process exits. Replace with a durable adapter before production use.
+/// Development/test-only adapter. The API uses PostgreSQL; this adapter exists for isolated
+/// tests and must never be registered as the production Server Registry implementation.
 /// </summary>
 public sealed class InMemoryServerRegistry : IServerRegistry
 {
     private readonly ConcurrentDictionary<Guid, StoredServer> _servers = new();
 
-    public ServerRegistrationResult Register(RegisterServerCommand command, DateTimeOffset nowUtc, int heartbeatIntervalSeconds)
+    public Task<ServerRegistrationResult> RegisterAsync(
+        RegisterServerCommand command,
+        DateTimeOffset nowUtc,
+        int heartbeatIntervalSeconds,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var id = ServerId.New();
         var accessToken = CreateAccessToken();
         var tokenHash = HashToken(accessToken);
@@ -33,20 +38,22 @@ public sealed class InMemoryServerRegistry : IServerRegistry
             throw new InvalidOperationException("A duplicate server ID was generated.");
         }
 
-        return new ServerRegistrationResult(
+        return Task.FromResult(new ServerRegistrationResult(
             id.ToString(),
             accessToken,
             ServerLifecycleState.Registering.ToString(),
             heartbeatIntervalSeconds,
-            nowUtc);
+            nowUtc));
     }
 
-    public ServerHeartbeatResult RecordHeartbeat(
+    public Task<ServerHeartbeatResult> RecordHeartbeatAsync(
         ServerId serverId,
         string accessToken,
         ServerHeartbeatCommand command,
-        DateTimeOffset receivedAtUtc)
+        DateTimeOffset receivedAtUtc,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!_servers.TryGetValue(serverId.Value, out var stored))
         {
             throw new KeyNotFoundException("The server ID is not registered.");
@@ -59,11 +66,15 @@ public sealed class InMemoryServerRegistry : IServerRegistry
         }
 
         stored.Server.ApplyHeartbeat(command.Health, command.IsReady, command.CurrentPlayers, receivedAtUtc);
-        return new ServerHeartbeatResult(stored.Server.CreateSnapshot());
+        return Task.FromResult(new ServerHeartbeatResult(stored.Server.CreateSnapshot()));
     }
 
-    public int MarkStaleServers(DateTimeOffset nowUtc, TimeSpan staleAfter)
+    public Task<int> MarkStaleServersAsync(
+        DateTimeOffset nowUtc,
+        TimeSpan staleAfter,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var markedStale = 0;
         foreach (var stored in _servers.Values)
         {
@@ -73,7 +84,7 @@ public sealed class InMemoryServerRegistry : IServerRegistry
             }
         }
 
-        return markedStale;
+        return Task.FromResult(markedStale);
     }
 
     private static string CreateAccessToken()

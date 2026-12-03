@@ -1,0 +1,25 @@
+name: dune-local-infrastructure
+
+services:
+  postgres:
+    image: postgres:18.7
+    container_name: dune-postgres
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      POSTGRES_DB: dune_backend
+      POSTGRES_USER: dune_backend
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dune_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  dune_postgres_data:

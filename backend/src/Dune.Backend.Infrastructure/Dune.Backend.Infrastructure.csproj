@@ -3,4 +3,12 @@
     <ProjectReference Include="..\Dune.Backend.Application\Dune.Backend.Application.csproj" />
     <ProjectReference Include="..\Dune.Backend.Domain\Dune.Backend.Domain.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Database\Migrations\*.sql" />
+  </ItemGroup>
 </Project>

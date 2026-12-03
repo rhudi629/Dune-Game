@@ -1,8 +1,10 @@
+using Dune.Backend.Api.Modules.ServerRegistry;
 using Dune.Backend.Application.Modules.ServerRegistry;
+using Npgsql;
 
 namespace Dune.Backend.Api.Modules.ServerRegistry;
 
-/// <summary>Marks server records unhealthy when their heartbeat lease expires.</summary>
+/// <summary>Marks server records unhealthy when their persisted heartbeat lease expires.</summary>
 public sealed class ServerHealthMonitor(
     IServerRegistry registry,
     ServerRegistryOptions options,
@@ -16,13 +18,21 @@ public sealed class ServerHealthMonitor(
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                var markedStale = registry.MarkStaleServers(
-                    DateTimeOffset.UtcNow,
-                    TimeSpan.FromSeconds(options.StaleAfterSeconds));
-
-                if (markedStale > 0)
+                try
                 {
-                    logger.LogWarning("Marked {ServerCount} server process(es) unhealthy after missed heartbeats.", markedStale);
+                    var markedStale = await registry.MarkStaleServersAsync(
+                        DateTimeOffset.UtcNow,
+                        TimeSpan.FromSeconds(options.StaleAfterSeconds),
+                        stoppingToken);
+
+                    if (markedStale > 0)
+                    {
+                        logger.LogWarning("Marked {ServerCount} server process(es) unhealthy after missed heartbeats.", markedStale);
+                    }
+                }
+                catch (NpgsqlException exception) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(exception, "Could not update stale Server Registry records. The monitor will retry on its next cycle.");
                 }
             }
         }

@@ -6,129 +6,128 @@ Initial backend implementation for the DUNE project. This remains a **modular mo
 
 - Target framework: .NET 10 (`net10.0`).
 - API host: ASP.NET Core minimal API.
-- Implemented: `GET /health/live`.
-- Implemented prototype: authenticated server registration and per-process authenticated heartbeats.
-- Registry storage: in-memory development adapter only. All server records and token hashes disappear when the API restarts.
-- Not implemented: PostgreSQL persistence, server listing/admin endpoints, durable leases, token rotation/revocation, player sessions, region allocation, Redis, event broker or deployment automation.
+- Server Registry: authenticated process registration and heartbeats.
+- Registry persistence: PostgreSQL using Npgsql 10.0.4.
+- Schema management: ordered embedded SQL migrations applied before the API starts.
+- Development database: PostgreSQL 18.7 in Docker Compose, bound to localhost only.
+- Access tokens: raw 256-bit random process token returned at registration; only its SHA-256 hash is stored in PostgreSQL.
+- Health endpoints: `/health/live` for API liveness and `/health/ready` for PostgreSQL readiness.
+- Not implemented: durable machine identity, registration idempotency, token rotation/revocation, administrative discovery, player sessions, region allocation, Redis, event broker or production deployment automation.
 
 ## Requirements
 
-Install the .NET 10 SDK on the development machine.
+- .NET 10 SDK.
+- Docker Desktop with Docker Compose v2 for the local PostgreSQL container.
 
-## Build and run (PowerShell)
+## 1. Configure local PostgreSQL
 
-From the repository root:
+Run these commands from the repository root (`D:\DUNE GAME`):
 
 ```powershell
-Set-Location .ackend
+Set-Location "D:\DUNE GAME"
+.\scripts\Initialize-LocalDatabase.ps1
+```
+
+The helper creates a `backend/.env` file with a cryptographically random database password when one does not already exist, then starts PostgreSQL. The `backend/.env` file is ignored by Git. The database listens only on `127.0.0.1:5432`.
+
+Useful database commands:
+
+```powershell
+docker compose ps
+docker compose logs postgres
+docker compose down
+```
+
+`docker compose down` stops and removes the container but keeps the named database volume. Do **not** use `docker compose down -v` unless you intentionally want to delete the local database and all persisted registry records.
+
+## 2. Build the backend
+
+```powershell
+Set-Location "D:\DUNE GAME\backend"
 dotnet restore .\Dune.Backend.sln
 dotnet build .\Dune.Backend.sln --no-restore
 ```
 
-Create a temporary bootstrap secret in the same PowerShell window that will run the API:
+## 3. Configure and run the API
+
+In the PowerShell window that will run the API, load the database password from the `backend/.env` file into the environment and configure the connection string:
 
 ```powershell
+Set-Location "D:\DUNE GAME"
+$dbLine = Get-Content .\backend\.env | Where-Object { $_ -match '^POSTGRES_PASSWORD=' } | Select-Object -First 1
+$dbPassword = $dbLine.Substring('POSTGRES_PASSWORD='.Length)
+$env:ConnectionStrings__ServerRegistry = "Host=localhost;Port=5432;Database=dune_backend;Username=dune_backend;Password=$dbPassword"
+
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 $secretBytes = New-Object byte[] 32
 $rng.GetBytes($secretBytes)
 $rng.Dispose()
 $env:ServerRegistry__BootstrapKey = [Convert]::ToBase64String($secretBytes)
-Write-Host "Copy this temporary key into the test-client PowerShell window:" $env:ServerRegistry__BootstrapKey
-```
+Write-Host "Copy this temporary bootstrap key into the test-client PowerShell window:" $env:ServerRegistry__BootstrapKey
 
-Run the API:
-
-```powershell
+Set-Location "D:\DUNE GAME\backend"
 dotnet run --project .\src\Dune.Backend.Api\Dune.Backend.Api.csproj
 ```
 
-The launch profile uses `http://localhost:5080`. The environment variable is scoped to that PowerShell process and is not written to the repository. Do not use this shared bootstrap secret over an untrusted network. Production registration must use a hardened machine/workload identity flow over TLS.
+On startup, the API connects to PostgreSQL and applies any unapplied SQL migrations. It fails to start if the database connection or migration fails; it never silently falls back to volatile in-memory storage. The launch profile uses `http://localhost:5080`.
 
-## Server Registry prototype
+Use a new temporary bootstrap key for each local API session. Do not commit it or send it in chat. Do not use this shared bootstrap secret over an untrusted network. Production registration must use a hardened machine/workload identity flow over TLS.
 
-### Register a server
+## 4. Run the Server Registry smoke tests
 
-In a second PowerShell window, set the bootstrap key copied from the API window:
-
-```powershell
-$bootstrapKey = 'PASTE-TEMPORARY-KEY-HERE'
-$headers = @{ 'X-Dune-Bootstrap-Key' = $bootstrapKey }
-$registrationBody = @{
-    serverType = 'PersistentWorld'
-    regionId = 'arrakis-local'
-    buildVersion = 'dev-0.1'
-    maxPlayers = 40
-    capabilities = @('movement', 'combat', 'harvester')
-} | ConvertTo-Json
-
-$registration = Invoke-RestMethod `
-    -Method Post `
-    -Uri 'http://localhost:5080/api/v1/servers/register' `
-    -Headers $headers `
-    -ContentType 'application/json' `
-    -Body $registrationBody
-
-$registration
-```
-
-The response contains a backend-assigned `serverId` and a random `accessToken`. Treat the access token like a password: keep it private. It is returned only during registration; the registry stores only its hash.
-
-### Send a heartbeat
+In a second PowerShell window:
 
 ```powershell
-$heartbeatHeaders = @{ Authorization = "Bearer $($registration.accessToken)" }
-$heartbeatBody = @{
-    health = 'Healthy'
-    isReady = $true
-    currentPlayers = 3
-} | ConvertTo-Json
-
-Invoke-RestMethod `
-    -Method Post `
-    -Uri "http://localhost:5080/api/v1/servers/$($registration.serverId)/heartbeat" `
-    -Headers $heartbeatHeaders `
-    -ContentType 'application/json' `
-    -Body $heartbeatBody
-```
-
-A successful heartbeat should report `lifecycleState = Ready`, `availableSlots = 37`, `canAcceptPlayers = true`, and `isStale = false` for the example above.
-
-The server reports process health and readiness; the control plane derives the lifecycle state. A server can become Ready only when it reports both `health = Healthy` and `isReady = true`. It is not routable when degraded, unhealthy, stale, not ready, or full.
-
-### Run the smoke tests
-
-With the API running, open a second PowerShell window, copy the temporary bootstrap key from the API window into `$env:ServerRegistry__BootstrapKey`, then run:
-
-```powershell
-Set-Location D:\DUNE GAME
+Set-Location "D:\DUNE GAME"
+$env:ServerRegistry__BootstrapKey = 'PASTE-TEMPORARY-KEY-HERE'
 .\scripts\Test-ServerRegistry.ps1
 ```
 
-The script checks that an incorrect bootstrap key and a missing per-server token are rejected, that a valid registration/heartbeat succeeds, and that a player count above capacity is rejected.
+The script checks PostgreSQL readiness, rejection of a wrong bootstrap key, server registration, rejection of missing per-process authentication, a valid healthy/ready heartbeat, and player-capacity validation. At the end it writes a temporary test token to your Windows temp directory so the next step can verify persistence.
 
-### Settings
+## 5. Verify persistence across an API restart
 
-| Setting | Default | Meaning |
-|---|---:|---|
-| `ServerRegistry:HeartbeatIntervalSeconds` | 15 | Expected server heartbeat interval; allowed range 5-120 seconds |
-| `ServerRegistry:StaleAfterSeconds` | 45 | Time without a heartbeat before the monitor marks a server Unhealthy; must be at least twice the heartbeat interval |
-| `ServerRegistry:BootstrapKey` | Not set | Shared registration secret; must contain at least 32 UTF-8 bytes and should be supplied through an environment variable or secret manager |
+1. Stop the API window with `Ctrl+C` (leave the PostgreSQL container running).
+2. Start the API again using the same commands and a newly generated bootstrap key.
+3. In the test PowerShell window, update `$env:ServerRegistry__BootstrapKey` to the new bootstrap key.
+4. Run:
 
-### Endpoints
+```powershell
+.\scripts\Test-ServerRegistry.ps1 -Phase VerifyPersistence
+```
+
+The test sends a heartbeat using the original server ID and original process token. Success proves the server record and token hash survived the API restart. The API restart does not restart or clear PostgreSQL. The test removes its temporary credential file after successful verification.
+
+## Configuration
+
+| Setting | Source | Meaning |
+|---|---|---|
+| `ConnectionStrings:ServerRegistry` | `ConnectionStrings__ServerRegistry` environment variable | PostgreSQL connection string; required |
+| `ServerRegistry:HeartbeatIntervalSeconds` | appsettings / environment configuration | Expected server heartbeat interval; default 15, allowed 5-120 seconds |
+| `ServerRegistry:StaleAfterSeconds` | appsettings / environment configuration | Time without a heartbeat before the server becomes Unhealthy; default 45 and at least twice heartbeat interval |
+| `ServerRegistry:BootstrapKey` | `ServerRegistry__BootstrapKey` environment variable | Local bootstrap secret; minimum 32 UTF-8 bytes |
+
+## Database layout
+
+The first migration creates schema `dune_control` and table `dune_control.server_processes`. It persists server process metadata, health/readiness, capacity, timestamps and the process-token hash. PostgreSQL constraints enforce valid enum values, player capacity and token-hash size. Partial indexes support stale-heartbeat detection and future routable-server discovery.
+
+Applied migration versions are recorded in `dune_control.schema_migrations`. SQL migration files are embedded in the Infrastructure assembly and run in filename order under a PostgreSQL advisory lock.
+
+## Endpoints
 
 | Method | Path | Authentication | Purpose |
 |---|---|---|---|
 | `GET` | `/health/live` | None | API process liveness |
-| `POST` | `/api/v1/servers/register` | `X-Dune-Bootstrap-Key` | Register a new server process and issue its token |
-| `POST` | `/api/v1/servers/{serverId}/heartbeat` | `Authorization: Bearer <token>` | Update health, readiness and player counts |
+| `GET` | `/health/ready` | None | PostgreSQL dependency readiness |
+| `POST` | `/api/v1/servers/register` | `X-Dune-Bootstrap-Key` | Register a process and issue its bearer token |
+| `POST` | `/api/v1/servers/{serverId}/heartbeat` | `Authorization: Bearer <token>` | Persist health, readiness and player counts |
 
-There is intentionally no unauthenticated endpoint to list servers or retrieve registry details. An authenticated administrative API will be designed separately.
+There is intentionally no unauthenticated endpoint to enumerate servers. Administrative discovery will receive a separate authentication and authorization design.
 
-## Architecture and development rules
+## Current limitations and next decisions
 
-1. Keep one deployable backend until evidence justifies splitting it.
-2. Keep domain rules out of HTTP handlers and persistence adapters.
-3. Do not treat in-memory server records as persistent world state.
-4. Do not commit bootstrap secrets, access tokens, or other credentials.
-5. Add PostgreSQL persistence and durable server leases before relying on this registry beyond local development.
-6. Production server registration needs TLS and a stronger workload identity / credential issuance process than a shared bootstrap secret.
+- Registration creates a new process-instance ID. There is not yet an idempotency key, so a lost registration response can leave an unused record until it becomes stale.
+- The shared bootstrap key is for local development only. Production should use workload identity, credential rotation/revocation, TLS, rate limits and audit trails.
+- Heartbeat timestamps are durable, but a formal lease/fencing-token protocol is not implemented yet. A stale server can recover by sending a valid heartbeat; production routing must use ownership epochs/leases before handoffs are trusted.
+- No server-list/admin API or player-routing endpoint is exposed yet.
+- Do not delete the PostgreSQL volume during normal development. It contains the persistent registry records.

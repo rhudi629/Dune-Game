@@ -2,15 +2,24 @@ using Dune.Backend.Domain.Modules.ServerRegistry;
 
 namespace Dune.Backend.Application.Modules.ServerRegistry;
 
+/// <summary>Persistence boundary for registered dedicated-server processes.</summary>
 public interface IServerRegistry
 {
-    ServerRegistrationResult Register(RegisterServerCommand command, DateTimeOffset nowUtc, int heartbeatIntervalSeconds);
+    Task<ServerRegistrationResult> RegisterAsync(
+        RegisterServerCommand command,
+        DateTimeOffset nowUtc,
+        int heartbeatIntervalSeconds,
+        CancellationToken cancellationToken = default);
 
-    ServerHeartbeatResult RecordHeartbeat(
+    Task<ServerHeartbeatResult> RecordHeartbeatAsync(
         ServerId serverId,
         string accessToken,
         ServerHeartbeatCommand command,
-        DateTimeOffset receivedAtUtc);
+        DateTimeOffset receivedAtUtc,
+        CancellationToken cancellationToken = default);
 
-    int MarkStaleServers(DateTimeOffset nowUtc, TimeSpan staleAfter);
+    Task<int> MarkStaleServersAsync(
+        DateTimeOffset nowUtc,
+        TimeSpan staleAfter,
+        CancellationToken cancellationToken = default);
 }
