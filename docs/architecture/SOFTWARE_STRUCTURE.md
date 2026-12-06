@@ -1,10 +1,10 @@
 # DUNE — Backend Software Structure
 
-**Document ID:** DUNE-ARCH-002  
-**Version:** 0.1 — Initial scaffold proposal  
-**Date:** 3 December 2026  
-**Status:** Proposed; review before adding persistence or public control endpoints  
-**Related:** `MASTER_SERVER_ARCHITECTURE_BLUEPRINT.md` (DUNE-ARCH-001)
+**Document ID:** DUNE-ARCH-002\
+**Version:** 0.2 — Updated for Server Registry v0.4 baseline\
+**Date:** 5 December 2026\
+**Status:** Active for Server Registry v0.3/v0.4 (`ADR-0004`, `ADR-0005`); downstream modules remain proposed/deferred\
+**Related:** `MASTER_SERVER_ARCHITECTURE_BLUEPRINT.md` (DUNE-ARCH-001), `SERVER_REGISTRY_DESIGN.md`
 
 ## 1. Purpose
 
@@ -42,7 +42,8 @@ DUNE GAME/
     ├── .gitignore
     ├── src/
     │   ├── Dune.Backend.Api/
-    │   │   ├── Endpoints/        # HTTP route mapping; keep thin
+    │   │   ├── Modules/
+    │   │   │   └── ServerRegistry/   # HTTP endpoints, options, health monitor
     │   │   └── Program.cs
     │   ├── Dune.Backend.Application/
     │   │   └── Modules/
@@ -51,10 +52,12 @@ DUNE GAME/
     │   │   └── Modules/
     │   │       └── ServerRegistry/
     │   └── Dune.Backend.Infrastructure/
+    │       ├── Database/             # Initializer and embedded SQL migrations
     │       └── Modules/
     │           └── ServerRegistry/
     └── tests/
-        └── README.md
+        ├── README.md
+        └── Dune.Backend.Tests/       # Domain, Postgres repository, and WebApplicationFactory HTTP tests
 ```
 
 The initial scaffold creates the four projects and the first small Server Registry domain vocabulary. Additional modules are added when a real use case needs them, not as empty projects pre-emptively.
@@ -98,30 +101,29 @@ Do not implement all these modules now. The first coding milestone is Server Reg
 
 ## 6. First implementation sequence
 
-### 6.1 Server Registry
+### 6.1 Server Registry (Implemented v0.3 / Verified v0.4)
 
-1. Agree the registration request/response contract and trusted-server authentication mechanism.
-2. Define `ServerRecord` and lifecycle transitions in Domain.
-3. Define Application use cases: register, heartbeat, list/query and mark stale.
-4. Add an in-memory adapter for repeatable tests and a local prototype.
-5. Add API routes under `/api/v1/servers` only after authentication and validation are included.
-6. Add unit and integration tests.
-7. Replace the in-memory adapter with PostgreSQL persistence after the schema and concurrency rules are agreed.
+Implemented in the current repository:
+
+1. Domain model (`ServerInstance`, `ServerSnapshot`, `ServerId`, `ServerType`, `ServerHealthStatus`, `ServerLifecycleState`).
+2. Application ports and contracts (`IServerRegistry` with `RegisterAsync`, `RecordHeartbeatAsync`, `MarkStaleServersAsync`; list/query administrative endpoints are deferred).
+3. In-memory test adapter (`InMemoryServerRegistry`) and durable PostgreSQL adapter (`PostgresServerRegistry` with `Npgsql 10.0.4` and ordered embedded SQL migrations in `PostgresDatabaseInitializer`).
+4. Authenticated minimal API routes under `/api/v1/servers` (`POST /register` and `POST /{serverId}/heartbeat`) and background stale monitoring (`ServerHealthMonitor`).
+5. Domain, PostgreSQL repository, and `WebApplicationFactory<Program>` HTTP integration tests backed by isolated PostgreSQL 18.7 Testcontainers (`Dune.Backend.Tests`).
 
 ### 6.2 Readiness and persistence
 
-The scaffold exposes only `/health/live`. Add `/health/ready` when the API has real dependencies and can report whether it is safe to receive traffic. A live process can still be unready if its database or required configuration is unavailable.
+The API exposes both `/health/live` (process liveness) and `/health/ready` (PostgreSQL `SELECT 1` readiness check). On startup, `Program.cs` runs `PostgresDatabaseInitializer.InitializeAsync()` before accepting HTTP traffic and fails startup if PostgreSQL is unreachable or migrations fail. Redis and NATS JetStream remain deferred candidates, not active dependencies.
 
-PostgreSQL is the proposed durable store in the master blueprint, but the database schema, ORM choice, migration strategy and connection management are not part of this first scaffold. Redis and NATS JetStream remain optional candidates, not prerequisites.
+## 7. Current and proposed technology baseline
 
-## 7. Initial technology baseline
-
-| Area | Initial position | Status |
+| Area | Position | Status |
 |---|---|---|
-| Backend language/runtime | C# on .NET 10 | Proposed baseline |
-| HTTP host | ASP.NET Core minimal API | Proposed baseline |
-| Backend shape | Modular monolith | Proposed baseline |
-| Durable database | PostgreSQL | Proposed in master blueprint; not added to code yet |
+| Backend language/runtime | C# on .NET 10 (`net10.0`) | Implemented baseline |
+| HTTP host | ASP.NET Core minimal API | Implemented baseline |
+| Backend shape | Modular monolith | Implemented baseline (`ADR-0003`) |
+| Durable database | PostgreSQL 18.7 via Npgsql 10.0.4 + embedded SQL migrations | Implemented for Server Registry (`ADR-0004`) |
+| Automated API & DB tests | xUnit + `WebApplicationFactory<Program>` + Testcontainers (`postgres:18.7`) | Implemented (`ADR-0005`) |
 | Cache | Redis | Deferred until a measured use case exists |
 | Messaging | NATS JetStream | Deferred until asynchronous domain events are required |
 | Hosting | Provider-neutral adapter boundary | Open |
@@ -144,29 +146,22 @@ PostgreSQL is the proposed durable store in the master blueprint, but the databa
 From PowerShell:
 
 ```powershell
-Set-Location D:\DUNE GAME\backend
+Set-Location "D:\DUNE GAME\backend"
 dotnet restore .\Dune.Backend.sln
 dotnet build .\Dune.Backend.sln --no-restore
-dotnet run --project .\src\Dune.Backend.Api\Dune.Backend.Api.csproj
+dotnet test .\Dune.Backend.sln --no-build
 ```
 
-Then from another PowerShell window:
-
-```powershell
-Invoke-RestMethod http://localhost:5080/health/live
-```
-
-The first verification gate is a clean restore/build and a successful liveness response. It is not a test of database persistence, authentication, dedicated-server connectivity or production readiness.
+Running the API against local PostgreSQL requires Docker Desktop and the setup steps in [backend/README.md](../../backend/README.md). Running `dotnet test` uses isolated Testcontainers PostgreSQL 18.7 containers and also requires Docker Desktop.
 
 ## 10. Explicitly not decided yet
 
-- Registration credential type, rotation and revocation.
+- Production server credential/workload identity, registration idempotency (`ADR-0005`), rotation and revocation.
 - Server ID lifetime across process restarts.
-- Heartbeat cadence and stale-server thresholds.
+- Production heartbeat cadence and stale-server thresholds.
 - Public/private endpoint representation and NAT traversal strategy.
 - Server build compatibility rules.
 - Region lease storage, epoch generation and failure recovery.
-- PostgreSQL access library/ORM and schema/migration approach.
 - Event broker adoption and event contracts.
 - Hosting provider and process allocator.
 - Whether/when API and background workers become separate deployables.

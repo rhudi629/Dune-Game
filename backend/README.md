@@ -117,13 +117,15 @@ Applied migration versions are recorded in `dune_control.schema_migrations`. SQL
 
 ## Automated tests
 
-The backend test project runs real PostgreSQL integration tests using an isolated Testcontainers database. Docker Desktop must be available. Run from `backend`:
+The backend test project runs domain unit tests, PostgreSQL repository integration tests, and full ASP.NET Core HTTP integration tests (`WebApplicationFactory<Program>`) using isolated PostgreSQL 18.7 Testcontainers containers (including isolated startup-failure and database-outage readiness tests). Docker Desktop must be available. Tests never read `backend/.env` or touch the local persistent database. Run from `backend`:
 
 ```powershell
-dotnet restore
-dotnet build
-dotnet test
+dotnet restore .\Dune.Backend.sln
+dotnet build .\Dune.Backend.sln --no-restore
+dotnet test .\Dune.Backend.sln --no-build
 ```
+
+See [tests/README.md](tests/README.md) and [ADR-0005](../docs/architecture/decisions/ADR-0005-server-registry-v04-testing.md) for test coverage and deferred findings.
 
 ## Endpoints
 
@@ -138,7 +140,7 @@ There is intentionally no unauthenticated endpoint to enumerate servers. Adminis
 
 ## Current limitations and next decisions
 
-- Registration creates a new process-instance ID. There is not yet an idempotency key, so a lost registration response can leave an unused record until it becomes stale.
+- Registration creates a new process-instance ID on every request. There is not yet an idempotency key, so a lost registration response can leave an unused record until it becomes stale. See [ADR-0005](../docs/architecture/decisions/ADR-0005-server-registry-v04-testing.md) for the proposed future idempotency direction and deferred v0.4 findings.
 - The shared bootstrap key is for local development only. Production should use workload identity, credential rotation/revocation, TLS, rate limits and audit trails.
 - Heartbeat timestamps are durable, but a formal lease/fencing-token protocol is not implemented yet. A stale server can recover by sending a valid heartbeat; production routing must use ownership epochs/leases before handoffs are trusted.
 - No server-list/admin API or player-routing endpoint is exposed yet.
