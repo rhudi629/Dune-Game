@@ -14,7 +14,7 @@
 
 This document establishes the first coherent technical blueprint for the DUNE master server and the systems around it. It explains how one persistent universe can be operated by multiple Unreal Engine dedicated-server processes, backend services, databases and operational tools.
 
-It is a design document, not a claim that these systems already exist. The current Unreal project is a C++ Third Person template. A production-capable dedicated-server target, server deployment process, master server, backend and persistent-world simulation have not yet been implemented or validated.
+It is a design document, not a claim that all of these systems already exist. The current Unreal project is a C++ Third Person template; a production-capable dedicated-server target, server deployment process, region leasing/handoff, player sessions, and persistent-world simulation have not yet been implemented. As of Server Registry v0.4, an initial ASP.NET Core / PostgreSQL 18.7 Server Registry slice (`POST /api/v1/servers/register`, `POST /api/v1/servers/{serverId}/heartbeat`, `/health/live`, `/health/ready`, stale detection, and HTTP/Testcontainers integration tests) is implemented in `backend/` (see [SERVER_REGISTRY_DESIGN.md](SERVER_REGISTRY_DESIGN.md) and [ADR-0005](decisions/ADR-0005-server-registry-v04-testing.md)).
 
 The blueprint is intended to:
 
@@ -244,9 +244,11 @@ Responsibilities:
 
 For local development, this can initially be a small process launcher or script. Production allocation may later integrate with a hosting provider or orchestration product. The blueprint does not yet choose AWS, Azure, bare metal, GameLift, Agones, Kubernetes or another platform.
 
-Suggested lifecycle states:
+Suggested target lifecycle states:
 
 `Requested → Provisioning → Starting → Registering → Ready → Draining → Stopping → Stopped`
+
+*(Note: In the current Server Registry v0.3/v0.4 implementation, processes register directly in `Registering` and transition via heartbeats to `Starting` or `Ready`, or `Unhealthy`, while `Draining` and `Quarantined` are operator-controlled states preserved across heartbeats.)*
 
 Exceptional states include `Unhealthy` and `Quarantined`. A quarantined process must not receive new players or authoritative ownership until an operator or automated recovery policy clears it.
 
